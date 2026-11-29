@@ -1,0 +1,101 @@
+@startuml
+skinparam dpi 200
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam shadowing false
+
+skinparam activity {
+    BackgroundColor #F8F9FA
+    BorderColor #2B2D42
+    ArrowColor #2B2D42
+    StartColor #2B2D42
+    EndColor #2B2D42
+    DiamondBackgroundColor #E9ECEF
+    DiamondBorderColor #2B2D42
+}
+skinparam swimlane {
+    BorderColor #2B2D42
+    TitleFontColor #2B2D42
+    TitleFontSize 12
+    BackgroundColor #FFFFFF
+}
+
+|#F4F6F9|Пользователь|
+|#FFFFFF|Клиентский SPA (React)|
+|#F4F6F9|Серверный API (.NET 8)|
+|#FFFFFF|СУБД PostgreSQL|
+
+|Пользователь|
+start
+:Инициализация создания кулинарного рецепта;
+:Выбор сырых ингредиентов из каталога и ввод их масс;
+
+|Клиентский SPA (React)|
+:Агрегация перечня продуктов и расчет сырой массы M_raw;
+:Отображение предварительного суммарного КБЖУ;
+
+|Пользователь|
+if (Блюдо подвергается термообработке?) then (Да (варка / жарка / запекание))
+    :Проведение кулинарной обработки;
+    :Взвешивание готового блюда и ввод массы M_yield;
+    
+    |Клиентский SPA (React)|
+    repeat
+        if (M_yield > 0 && M_yield <= 1.5 * M_raw?) then (Корректно)
+            break
+        else (Ошибка ввода)
+            :Вывод сообщения о некорректном весе готового блюда;
+            |Пользователь|
+            :Повторное взвешивание и ввод массы M_yield;
+            |Клиентский SPA (React)|
+        endif
+    repeat while (Данные не валидны)
+    
+    :Расчет коэффициента потерь k_loss = M_yield / M_raw;
+else (Нет (холодное блюдо / сырой салат))
+    :Установка M_yield = M_raw, k_loss = 1.0;
+endif
+
+:Отправка DTO расчета на серверный бэкенд;
+
+|Серверный API (.NET 8)|
+:Валидация токена JWT и структуры RecipeCreateDto;
+:Расчет удельной пищевой ценности на 100 г готового блюда\nKBJU_100g = (Sum_KBJU_raw / M_yield) * 100;
+:Возврат результата RecipeCalculatedDto;
+
+|Клиентский SPA (React)|
+:Отображение модальной карточки готового блюда;
+
+|Пользователь|
+if (Внести порцию в дневник питания сейчас?) then (Да)
+    :Выбор приема пищи (Обед / Ужин) и массы порции M_portion;
+    
+    |Клиентский SPA (React)|
+    :Пересчет нутриентов порции\nKBJU_portion = KBJU_100g * (M_portion / 100);
+    :Отправка команды POST /api/v1/diary/log-recipe;
+    
+    |Серверный API (.NET 8)|
+    :Формирование транзакции сохранения;
+    
+    |СУБД PostgreSQL|
+    :BEGIN TRANSACTION;
+    :INSERT INTO recipes (ингредиенты, вес, КБЖУ 100г);
+    :INSERT INTO diary_entries (пользователь, прием, порция, КБЖУ);
+    :COMMIT TRANSACTION;
+    
+    |Серверный API (.NET 8)|
+    :Возврат статуса 201 Created;
+    
+    |Клиентский SPA (React)|
+    :Обновление прогресс-баров суточного рациона;
+else (Нет)
+    |Серверный API (.NET 8)|
+    |СУБД PostgreSQL|
+    :INSERT INTO recipes (сохранение только в кулинарную книгу);
+    |Клиентский SPA (React)|
+    :Отображение уведомления о сохранении в рецепты;
+endif
+
+|Пользователь|
+stop
+@enduml

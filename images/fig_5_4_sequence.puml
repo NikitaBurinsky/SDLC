@@ -1,0 +1,65 @@
+@startuml
+skinparam dpi 200
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam shadowing false
+autonumber
+
+skinparam sequence {
+    ParticipantBackgroundColor #EDF2F4
+    ParticipantBorderColor #2B2D42
+    ActorBackgroundColor #EDF2F4
+    ActorBorderColor #2B2D42
+    LifeLineBorderColor #2B2D42
+    LifeLineBackgroundColor #F8F9FA
+    ArrowColor #2B2D42
+}
+
+actor ":User" as User
+participant ":RecipeModal\n(React SPA)" as View
+participant ":RecipeController\n(Web API)" as API
+participant ":RecipeThermalService\n(Application)" as Engine
+participant ":DiaryRepository\n(Infrastructure)" as Repo
+database ":PostgreSQL 16\n(Database)" as DB
+
+User -> View: 1: Нажатие "Рассчитать и сохранить"
+activate View
+
+View -> API: 2: POST /api/v1/recipes/calculate-and-log\n(RecipeCreateDto, Bearer JWT)
+activate API
+
+API -> API: 3: Проверка JWT и валидация DTO\n(FluentValidation: M_yield > 0)
+
+alt Данные не валидны (M_yield <= 0)
+    API --> View: 4: 400 Bad Request ("Некорректная масса готового блюда")
+    View --> User: 5: Отображение ошибки в форме
+else Данные корректны
+    API -> Engine: 6: CalculateYieldNutrition(ingredients, rawWeight, yieldWeight)
+    activate Engine
+    Engine -> Engine: 7: Расчет k_loss = yieldWeight / rawWeight
+    Engine -> Engine: 8: Расчет КБЖУ на 100 г готового блюда
+    Engine -> Engine: 9: Расчет КБЖУ съеденной порции (portionGrams)
+    Engine --> API: 10: RecipeCalculatedResultDto
+    deactivate Engine
+
+    API -> Repo: 11: SaveRecipeAndLogEntryAsync(recipeDto, mealType, portionGrams)
+    activate Repo
+    Repo -> DB: 12: BEGIN TRANSACTION
+    activate DB
+    Repo -> DB: 13: INSERT INTO recipes (title, yield_weight, k_loss, kbju_100g)
+    Repo -> DB: 14: INSERT INTO recipe_ingredients (recipe_id, product_id, raw_weight)
+    Repo -> DB: 15: INSERT INTO diary_entries (user_id, meal_type, recipe_id, portion_weight, consumed_kbju)
+    Repo -> DB: 16: COMMIT
+    DB --> Repo: 17: Transaction Committed (ID = 402)
+    deactivate DB
+    Repo --> API: 18: DiaryEntryCreatedDto (Success)
+    deactivate Repo
+
+    API --> View: 19: 201 Created (DiaryEntryCreatedDto + RecipeCalculatedResultDto)
+    deactivate API
+
+    View -> View: 20: Обновление Redux store и пересчет прогресс-баров
+    View --> User: 21: Закрытие модального окна и вывод уведомления об успехе
+    deactivate View
+end
+@enduml

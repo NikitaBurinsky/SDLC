@@ -1,0 +1,59 @@
+@startuml
+skinparam dpi 200
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam packageStyle rectangle
+
+skinparam usecase {
+    BackgroundColor #F8F9FA
+    BorderColor #2B2D42
+    ArrowColor #2B2D42
+    FontSize 12
+}
+skinparam actor {
+    BackgroundColor #EDF2F4
+    BorderColor #2B2D42
+    FontSize 12
+}
+
+left to right direction
+
+actor "Пользователь\n(User)" as User
+actor "Администратор / Диетолог\n(Nutritionist / Admin)" as Admin
+actor "Сервис Open Food Facts\n(OFF API)" as OFF <<external system>>
+
+rectangle "Программный комплекс NutriTrack" {
+    usecase "Авторизоваться в системе" as UC_Auth
+    usecase "Рассчитать суточные нормы\nBMR / TDEE" as UC_Profile
+    usecase "Вести суточный\nдневник питания" as UC_Diary
+    usecase "Рассчитать составной рецепт\nс термообработкой" as UC_Recipe
+    usecase "Найти продукт\nв каталоге / кэше" as UC_Search
+    usecase "Вести учет гидробаланса\n(потребление воды)" as UC_Water
+    usecase "Экспортировать аналитический\nотчет за неделю" as UC_Report
+    usecase "Валидировать весовые\nпараметры уварки" as UC_Validate
+    usecase "Запросить продукт из\nвнешнего REST API" as UC_FetchOFF
+    usecase "Модерировать каталог\nэталонных продуктов" as UC_Manage
+}
+
+User --> UC_Auth
+User --> UC_Profile
+User --> UC_Diary
+User --> UC_Recipe
+User --> UC_Search
+User --> UC_Water
+User --> UC_Report
+
+Admin --> UC_Manage
+Admin --|> User
+
+UC_Diary ..> UC_Auth : <<include>>
+UC_Profile ..> UC_Auth : <<include>>
+UC_Recipe ..> UC_Auth : <<include>>
+UC_Recipe ..> UC_Validate : <<include>>
+
+UC_FetchOFF ..> UC_Search : <<extend>>\n[Cache Miss]
+UC_FetchOFF --> OFF
+
+UC_Report ..> UC_Diary : <<extend>>\n[Период и формат]
+@enduml

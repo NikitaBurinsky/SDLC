@@ -33,6 +33,11 @@
   * [4.4 Представление взаимодействия: Процесс поиска и кэширования продуктов](#44-представление-взаимодействия-процесс-поиска-и-кэширования-продуктов)
   * [4.5 Алгоритмическое представление: Математический расчет уварки/ужарки блюд](#45-алгоритмическое-представление-математический-расчет-уваркиужарки-блюд)
   * [4.6 Физическое представление и архитектура развёртывания (Deployment View)](#46-физическое-представление-и-архитектура-развёртывания-deployment-view)
+  * [4.7 Динамические поведенческие модели UML 2.5 (Dynamic Behavior Models)](#47-динамические-поведенческие-модели-uml-25-dynamic-behavior-models)
+    * [4.7.1 Модель вариантов использования (Use Case Model)](#471-модель-вариантов-использования-use-case-model)
+    * [4.7.2 Диаграмма активности процесса расчета рецепта (Activity Diagram)](#472-диаграмма-активности-процесса-расчета-рецепта-activity-diagram)
+    * [4.7.3 Диаграмма состояний кулинарного рецепта (State Machine Diagram)](#473-диаграмма-состояний-кулинарного-рецепта-state-machine-diagram)
+    * [4.7.4 Диаграмма последовательности расчета и логирования (Sequence Diagram)](#474-диаграмма-последовательности-расчета-и-логирования-sequence-diagram)
 * [5. Сводка архитектурных решений (ADR)](#5-сводка-архитектурных-решений-adr)
 * [6. Приложения](#6-приложения)
 <!-- TOC -->
@@ -46,6 +51,7 @@
 | 0.1 | 12.11.2026 | Формирование первичного каркаса SDD на основе согласованного SRS v1.0 | Буринский Н. А. |
 | 0.2 | 15.11.2026 | Добавление архитектурных представлений C4, Clean Architecture и ER-диаграммы | Буринский Н. А. |
 | 1.0 | 19.11.2026 | Включение спецификации системных требований с приоритетами 10–50, модуля QuestPDF-отчетов и финализация проектных представлений | Буринский Н. А. |
+| 1.1 | 30.11.2026 | Добавление динамических поведенческих моделей UML 2.5 (Use Case, Activity, State Machine, Sequence) и ADR-0005 | Буринский Н. А. |
 
 ---
 
@@ -404,6 +410,188 @@ graph TB
 
 ---
 
+### 4.7 Динамические поведенческие модели UML 2.5 (Dynamic Behavior Models)
+
+Для детальной спецификации динамического поведения программного комплекса «NutriTrack» на этапе выполнения (Runtime) разработана система поведенческих моделей UML 2.5, развивающая концептуальные требования SRS и логические слои Clean Architecture.
+
+#### 4.7.1 Модель вариантов использования (Use Case Model)
+
+Модель вариантов использования формализует внешние функциональные границы комплекса, категории взаимодействующих субъектов и сценарии использования.
+
+**Перечень действующих лиц (Актёров):**
+1. **Пользователь (User)** — физическое лицо, ведущее индивидуальный пищевой дневник, производящее калькуляцию суточного рациона и кулинарных рецептов.
+2. **Диетолог / Администратор (Nutritionist / Admin)** — привилегированный пользователь, управляющий нормативными базами нутриентов и составляющий верифицированные шаблоны рационов.
+3. **Сервис Open Food Facts (OFF API)** — внешняя открытая информационная система, поставляющая данные о штрихкодах и составе фабричных продуктов.
+
+```mermaid
+flowchart LR
+    User["Пользователь"]
+    Admin["Администратор / Диетолог"]
+    OFF["Внешний сервис Open Food Facts"]
+
+    subgraph SystemBoundary ["Границы комплекса NutriTrack"]
+        UC_Auth(["Авторизоваться в системе"])
+        UC_Profile(["Рассчитать суточные нормы BMR/TDEE"])
+        UC_Diary(["Вести суточный дневник питания"])
+        UC_Recipe(["Рассчитать составной рецепт с термообработкой"])
+        UC_Search(["Найти продукт в каталоге / кэше"])
+        UC_Water(["Вести учет гидробаланса"])
+        UC_Report(["Экспортировать аналитический отчет"])
+        UC_Validate(["Валидировать весовые коэффициенты"])
+        UC_FetchOFF(["Запросить продукт из внешнего REST API"])
+        UC_ManageCatalog(["Модерировать нормативную базу продуктов"])
+    end
+
+    User --> UC_Auth
+    User --> UC_Profile
+    User --> UC_Diary
+    User --> UC_Recipe
+    User --> UC_Search
+    User --> UC_Water
+    User --> UC_Report
+
+    Admin --> UC_ManageCatalog
+    Admin --|> User
+
+    UC_Diary -.->|"<<include>>"| UC_Auth
+    UC_Recipe -.->|"<<include>>"| UC_Validate
+    UC_Recipe -.->|"<<include>>"| UC_Auth
+    UC_Profile -.->|"<<include>>"| UC_Auth
+
+    UC_Search -.->|"<<extend>> [Cache Miss]"| UC_FetchOFF
+    UC_FetchOFF --> OFF
+    UC_Report -.->|"<<extend>> [Выбор формата PDF/Excel]"| UC_Diary
+```
+
+#### 4.7.2 Диаграмма активности процесса расчета рецепта (Activity Diagram)
+
+Диаграмма активности визуализирует алгоритм создания сложного составного кулинарного рецепта с учетом физико-химических потерь массы (уварки/ужарки), расчета удельного КБЖУ на 100 г готового блюда и сохранения порции в суточный рацион.
+
+```mermaid
+flowchart TD
+    Start([Начало: Запрос на создание блюда]) --> InputIngredients[Добавление сырых ингредиентов и массы]
+    InputIngredients --> CalcRawSum[Вычисление суммарной массы сырых продуктов M_raw и исходного КБЖУ]
+    CalcRawSum --> CookDecision{Проводится ли термообработка?}
+    
+    CookDecision -- Нет (сырое блюдо) --> SetYieldRaw[M_yield = M_raw, k_loss = 1.0]
+    CookDecision -- Да --> CookingProcess[Термическая обработка: варка / жарка / запекание]
+    
+    CookingProcess --> WeighCooked[Взвешивание готового блюда: ввод M_yield]
+    WeighCooked --> ValidateYield{M_yield > 0 и M_yield <= 1.5 * M_raw?}
+    
+    ValidateYield -- Ошибка (некорректный вес) --> ShowWeightError[Отображение предупреждения валидации]
+    ShowWeightError --> WeighCooked
+    
+    ValidateYield -- Корректно --> CalcLossFactor[Расчет коэффициента уварки k_loss = M_yield / M_raw]
+    SetYieldRaw --> Calc100g[Расчет удельной пищевой ценности на 100 г готового блюда]
+    CalcLossFactor --> Calc100g
+    
+    Calc100g --> DisplayCard[Формирование карточки блюда и отображение удельного КБЖУ]
+    DisplayCard --> LogDecision{Добавить порцию в дневник питания?}
+    
+    LogDecision -- Нет --> SaveRecipeOnly[Сохранение рецепта в персональную кулинарную книгу]
+    LogDecision -- Да --> SelectMeal[Выбор категории приема пищи: Завтрак / Обед / Ужин / Перекус]
+    
+    SelectMeal --> InputPortionWeight[Ввод массы съеденной порции M_portion]
+    InputPortionWeight --> RecalcPortion[Пропорциональный расчет КБЖУ порции = KBJU_100g * M_portion / 100]
+    RecalcPortion --> CommitToDiary[Атомарная запись порции в дневник питания PostgreSQL]
+    
+    SaveRecipeOnly --> EndNode([Конец процесса])
+    CommitToDiary --> UpdateDailyTotals[Мгновенный пересчет прогресс-баров дневного рациона]
+    UpdateDailyTotals --> EndNode
+```
+
+#### 4.7.3 Диаграмма состояний кулинарного рецепта (State Machine Diagram)
+
+Диаграмма состояний отражает жизненный цикл составного кулинарного рецепта (`Recipe`) как ключевой сущности предметной области, правила смены состояний, события и сторожевые условия (guards).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Draft : Создание нового рецепта (NewRecipe)
+    
+    state Draft {
+        [*] --> Empty : Инициализация структуры
+        Empty --> AddingIngredients : AddIngredient() [ингредиент валиден]
+        AddingIngredients --> AddingIngredients : AddIngredient() / RemoveIngredient()
+    }
+    
+    Draft --> IngredientsAssembled : CommitIngredients() [кол-во ингредиентов >= 2, M_raw > 0]
+    Draft --> Discarded : Cancel() [отмена пользователем]
+    
+    IngredientsAssembled --> CookingInProgress : StartCooking() [термообработка выбрана]
+    IngredientsAssembled --> NutrientsCalculated : SkipCooking() [сырой салат / микс, M_yield = M_raw]
+    
+    state CookingInProgress {
+        [*] --> ThermalAction : Варка / Жарка / Запекание
+        ThermalAction --> AwaitingWeight : Окончание кулинарного процесса
+    }
+    
+    CookingInProgress --> NutrientsCalculated : InputYieldWeight(M_yield) [M_yield > 0 && M_yield <= 1.5 * M_raw]
+    
+    state NutrientsCalculated {
+        [*] --> ReadyToLog : Карточка КБЖУ на 100 г сформирована
+        ReadyToLog --> ReadyToLog : UpdatePortion()
+    }
+    
+    NutrientsCalculated --> LoggedToDiary : SaveAndLog(meal_id, portion_grams) [portion > 0]
+    NutrientsCalculated --> SavedToBook : SaveToBookOnly()
+    
+    LoggedToDiary --> Archived : ArchiveRecipe() [удаление или завершение сезона]
+    SavedToBook --> Archived : ArchiveRecipe()
+    Discarded --> [*]
+    Archived --> [*]
+```
+
+#### 4.7.4 Диаграмма последовательности расчета и логирования (Sequence Diagram)
+
+Диаграмма последовательности иллюстрирует хронологию синхронных вызовов, валидацию DTO и транзакционную запись между слоями Clean Architecture при калькуляции блюда и внесении в суточный рацион.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Пользователь
+    participant View as RecipeModal (React SPA)
+    participant API as RecipeController (ASP.NET Core)
+    participant Engine as ThermalEngine (Application)
+    participant Repo as DiaryRepository (Infrastructure)
+    participant DB as PostgreSQL 16 (Database)
+
+    User ->> View: Нажимает "Рассчитать и добавить в дневник"
+    View ->> API: POST /api/v1/recipes/calculate-and-log (RecipeCreateDto)
+    activate API
+    
+    API ->> API: Валидация JWT и структуры DTO (FluentValidation)
+    alt Ошибка валидации DTO (M_yield <= 0)
+        API -->> View: 400 Bad Request ("Некорректная масса готового блюда")
+        View -->> User: Отображение ошибки в модальном окне
+    else DTO валиден
+        API ->> Engine: CalculateYieldNutrition(ingredients, rawWeight, yieldWeight)
+        activate Engine
+        Engine ->> Engine: Вычисление k_loss = yieldWeight / rawWeight
+        Engine ->> Engine: Расчет удельного КБЖУ на 100 г готового продукта
+        Engine ->> Engine: Расчет абсолютного КБЖУ съеденной порции
+        Engine -->> API: RecipeCalculatedResultDto
+        pop Engine
+
+        API ->> Repo: SaveRecipeAndLogEntryAsync(recipeDto, mealType, portionGrams)
+        activate Repo
+        Repo ->> DB: BEGIN TRANSACTION
+        Repo ->> DB: INSERT INTO recipes (title, yield_weight, k_loss, kbju_100g)
+        Repo ->> DB: INSERT INTO recipe_ingredients (recipe_id, product_id, raw_weight)
+        Repo ->> DB: INSERT INTO diary_entries (user_id, meal_type, recipe_id, portion_weight, consumed_kbju)
+        Repo ->> DB: COMMIT
+        DB -->> Repo: Success (Transaction Committed)
+        Repo -->> API: DiaryEntryCreatedDto
+        pop Repo
+
+        API -->> View: 201 Created (DiaryEntryCreatedDto + RecipeSummary)
+        View -->> User: Обновление дневной сводки КБЖУ и закрытие модального окна
+    end
+    pop API
+```
+
+---
+
 ## 5. Сводка архитектурных решений (ADR)
 
 Архитектурные развилки и технологические выборы зафиксированы в форме отдельных стандартизированных протоколов в каталоге `adr/`:
@@ -412,6 +600,7 @@ graph TB
 2. **[ADR-0002: Стратегия двухуровневого кэширования данных Open Food Facts](../adr/adr-0002-openfoodfacts-caching.md)** — реализация L1 MemoryCache + L2 PostgreSQL для снижения сетевых задержек и обеспечения отказоустойчивости при сбоях внешнего API.
 3. **[ADR-0003: Модель расчета нутриентов при термической обработке рецептов](../adr/adr-0003-thermal-recipe-calculation.md)** — выбор формулы пересчета КБЖУ готового блюда через отношение исходных суммарных нутриентов к взвешенной чистой массе после термообработки.
 4. **[ADR-0004: Выбор серверного движка QuestPDF для генерации отчетов](../adr/adr-0004-pdf-export-questpdf.md)** — утверждение библиотеки QuestPDF (C# / SkiaSharp) для серверной векторной генерации аналитических отчетов вместо клиентских JS-библиотек или браузерных движков.
+5. **[ADR-0005: Моделирование динамического поведения системы средствами UML 2.5](../adr/adr-0005-dynamic-behavior-modeling.md)** — выбор нотаций Use Case, диаграммы активности, диаграммы состояний и диаграммы последовательности для спецификации динамических сценариев и жизненных циклов сущностей.
 
 ---
 

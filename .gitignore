@@ -1,0 +1,13 @@
+# .NET build artifacts
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+coverage*/
+
+# Python & Word temporary files
+__pycache__/
+*.pyc
+~$*.docx

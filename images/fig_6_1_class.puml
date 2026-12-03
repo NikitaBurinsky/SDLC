@@ -1,0 +1,235 @@
+@startuml fig_6_1_class
+!theme plain
+skinparam dpi 150
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 11
+skinparam classFontSize 12
+skinparam classAttributeFontSize 10
+skinparam classStereotypeFontSize 10
+skinparam linetype ortho
+skinparam shadowing false
+skinparam roundCorner 4
+skinparam nodesep 22
+skinparam ranksep 30
+skinparam packageStyle rectangle
+
+skinparam class {
+    BackgroundColor #F8F9FA
+    BorderColor #2B2D42
+    ArrowColor #2B2D42
+}
+skinparam package {
+    BackgroundColor #FFFFFF
+    BorderColor #64748B
+    FontStyle bold
+}
+
+top to bottom direction
+
+package "Presentation & Application Layer" #F8FAFC {
+    class RecipesController <<controller>> {
+        - _mediator: IMediator
+        + <<create>> RecipesController(mediator: IMediator)
+        + Create(cmd: CreateRecipeCommand): Task<ActionResult<RecipeDto>>
+        + GetById(id: Guid): Task<ActionResult<RecipeDto>>
+        + Finalize(id: Guid): Task<IActionResult>
+    }
+
+    class CreateRecipeCommand {
+        + UserId: Guid
+        + Title: string
+        + Servings: int = 1
+        + Method: CookingMethod
+        + DurationMinutes: int
+        + CookedWeightGrams: decimal
+        + Items: IReadOnlyList<IngredientInputDto>
+    }
+
+    class RecipeDto {
+        + Id: Guid
+        + Title: string
+        + State: string
+        + YieldFactor: decimal
+        + CookedWeightGrams: decimal
+        + CaloriesPerServing: decimal
+        + ProteinPerServing: decimal
+        + FatPerServing: decimal
+        + CarbsPerServing: decimal
+    }
+
+    class CreateRecipeCommandHandler {
+        - _recipeRepo: IRecipeRepository
+        - _foodRepo: IFoodItemRepository
+        - _calculator: IThermalLossCalculator
+        + <<create>> CreateRecipeCommandHandler(\n  r: IRecipeRepository,\n  f: IFoodItemRepository,\n  c: IThermalLossCalculator)
+        + HandleAsync(cmd: CreateRecipeCommand,\n  ct: CancellationToken): Task<RecipeDto>
+    }
+
+    interface IRecipeRepository <<interface>> {
+        + GetByIdAsync(id: Guid): Task<Recipe?>
+        + GetByUserAsync(userId: Guid): Task<IReadOnlyList<Recipe>>
+        + AddAsync(recipe: Recipe): Task
+        + UpdateAsync(recipe: Recipe): Task
+    }
+}
+
+package "Domain Layer (Ядро предметной области)" #F1F5F9 {
+    abstract class BaseEntity <<abstract>> {
+        # Id: Guid
+        # CreatedAt: DateTime
+        # UpdatedAt: DateTime?
+        # <<create>> BaseEntity()
+        # Touch(): void
+    }
+
+    class Recipe <<aggregate root>> {
+        - _ingredients: List<RecipeIngredient>
+        + UserId: Guid {readOnly}
+        + Title: string
+        + Servings: int = 1
+        + State: RecipeState
+        + RawWeightGrams: decimal
+        + CookedWeightGrams: decimal
+        + /YieldFactor: decimal
+        + TotalNutrients: NutritionValues
+        + Per100gNutrients: NutritionValues
+        + ThermalProfile: ThermalLossProfile
+        + <<create>> Recipe(userId: Guid, title: string, servings: int)
+        + AddIngredient(foodItem: FoodItem, rawWeightGrams: decimal): RecipeIngredient
+        + RemoveIngredient(ingredientId: Guid): void
+        + SetThermalProfile(profile: ThermalLossProfile): void
+        + SetMeasuredCookedWeight(cookedWeightGrams: decimal): void
+        + CalculateNutrition(calculator: IThermalLossCalculator): void
+        + Finalize(saveToDiary: bool): void
+        + Archive(): void
+    }
+
+    class RecipeIngredient <<entity>> {
+        + RecipeId: Guid
+        + FoodItemId: Guid
+        + FoodItem: FoodItem
+        + RawWeightGrams: decimal
+        + CookedWeightGrams: decimal
+        + RetainedNutrients: NutritionValues
+        + <<create>> RecipeIngredient(recipeId: Guid, item: FoodItem, rawGrams: decimal)
+        + UpdateRetained(cookedWeight: decimal, nutrients: NutritionValues): void
+    }
+
+    class FoodItem <<entity>> {
+        + Name: string
+        + Barcode: string
+        + Category: string
+        + NutrientsPer100g: NutritionValues
+        + <<create>> FoodItem(name: string, barcode: string, per100g: NutritionValues)
+        + CalculateForWeight(grams: decimal): NutritionValues
+    }
+
+    class NutritionValues <<value object>> {
+        + CaloriesKcal: decimal
+        + ProteinGrams: decimal
+        + FatGrams: decimal
+        + CarbohydratesGrams: decimal
+        + WaterGrams: decimal
+        + <<create>> NutritionValues(kcal, p, f, c, w)
+        + {static} Zero(): NutritionValues
+        + Add(other: NutritionValues): NutritionValues
+        + Scale(factor: decimal): NutritionValues
+    }
+
+    class ThermalLossProfile <<value object>> {
+        + Method: CookingMethod
+        + TemperatureC: decimal
+        + DurationMinutes: int
+        + WaterEvaporationRate: decimal
+        + FatDrainageRate: decimal
+        + <<create>> ThermalLossProfile(m, t, d, evap, fat)
+        + {static} DefaultFor(method: CookingMethod): ThermalLossProfile
+    }
+
+    enum CookingMethod <<enumeration>> {
+        RAW
+        BOILING
+        FRYING
+        BAKING
+        STEWING
+        STEAMING
+    }
+
+    enum RecipeState <<enumeration>> {
+        DRAFT
+        INGREDIENTS_ASSEMBLED
+        COOKING_IN_PROGRESS
+        NUTRIENTS_CALCULATED
+        LOGGED_TO_DIARY
+        SAVED_TO_CATALOG
+        ARCHIVED
+    }
+
+    interface IThermalLossCalculator <<interface>> {
+        + CalculateRetention(raw: NutritionValues, p: ThermalLossProfile): NutritionValues
+        + CalculateCookedWeight(rawWeight: decimal, p: ThermalLossProfile): decimal
+        + CalculateYieldFactor(rawWeight: decimal, cookedWeight: decimal): decimal
+    }
+
+    class ThermalLossCalculator <<domain service>> {
+        + CalculateRetention(raw: NutritionValues, p: ThermalLossProfile): NutritionValues
+        + CalculateCookedWeight(rawWeight: decimal, p: ThermalLossProfile): decimal
+        + CalculateYieldFactor(rawWeight: decimal, cookedWeight: decimal): decimal
+        - ClampRate(rate: decimal): decimal
+    }
+}
+
+package "Infrastructure Layer" #F8FAFC {
+    class PostgreSqlRecipeRepository {
+        - _db: NutriTrackDbContext
+        + <<create>> PostgreSqlRecipeRepository(db: NutriTrackDbContext)
+        + GetByIdAsync(id: Guid): Task<Recipe?>
+        + GetByUserAsync(userId: Guid): Task<IReadOnlyList<Recipe>>
+        + AddAsync(recipe: Recipe): Task
+        + UpdateAsync(recipe: Recipe): Task
+    }
+
+    class NutriTrackDbContext {
+        + Recipes: DbSet<Recipe>
+        + RecipeIngredients: DbSet<RecipeIngredient>
+        + FoodItems: DbSet<FoodItem>
+        + SaveChangesAsync(ct: CancellationToken): Task<int>
+    }
+}
+
+' Force vertical stacking of major packages so image fits portrait A4 cleanly
+RecipesController -[hidden]-> CreateRecipeCommandHandler
+CreateRecipeCommandHandler ..> Recipe : <<create>>
+CreateRecipeCommandHandler ..> IRecipeRepository : <<use>>
+CreateRecipeCommandHandler ..> IThermalLossCalculator : <<use>>
+RecipesController ..> CreateRecipeCommand : <<use>>
+RecipesController ..> RecipeDto : <<use>>
+CreateRecipeCommandHandler ..> CreateRecipeCommand : <<use>>
+CreateRecipeCommandHandler ..> RecipeDto : <<create>>
+
+' Domain vertical hierarchy
+BaseEntity <|-- Recipe
+BaseEntity <|-- RecipeIngredient
+BaseEntity <|-- FoodItem
+
+Recipe "1" *-- "1..*" RecipeIngredient : contains
+Recipe "1" o-- "1" ThermalLossProfile : applies
+Recipe "1" *-- "2" NutritionValues : stores
+RecipeIngredient "0..*" --> "1" FoodItem : item
+RecipeIngredient "1" *-- "1" NutritionValues : retained
+FoodItem "1" *-- "1" NutritionValues : base100g
+Recipe --> RecipeState
+ThermalLossProfile --> CookingMethod
+
+IThermalLossCalculator <|.. ThermalLossCalculator
+Recipe ..> IThermalLossCalculator : <<use>>
+
+' Infrastructure below Domain
+IRecipeRepository <|.. PostgreSqlRecipeRepository
+PostgreSqlRecipeRepository --> NutriTrackDbContext : - _db
+
+' Hidden layout links inside Domain
+ThermalLossCalculator -[hidden]-> PostgreSqlRecipeRepository
+NutritionValues -[hidden]-> PostgreSqlRecipeRepository
+
+@enduml

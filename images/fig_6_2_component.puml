@@ -1,0 +1,102 @@
+@startuml fig_6_2_component
+!theme plain
+skinparam dpi 180
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 11
+skinparam linetype ortho
+skinparam shadowing false
+skinparam roundCorner 4
+skinparam nodesep 35
+skinparam ranksep 45
+skinparam packageStyle rectangle
+
+skinparam component {
+    BackgroundColor #F8F9FA
+    BorderColor #2B2D42
+    ArrowColor #2B2D42
+}
+
+skinparam interface {
+    BackgroundColor #EDF2F4
+    BorderColor #2B2D42
+}
+
+top to bottom direction
+
+package "Клиентская подсистема (React SPA)" #F0FDF4 {
+    component "RecipeBuilder" <<component>> as UI_Builder
+    component "NutrientVisualizer" <<component>> as UI_Visualizer
+    component "DiaryManager" <<component>> as UI_Diary
+    component "ApiClientService" <<component>> as UI_Client
+
+    UI_Builder ..> UI_Visualizer : <<use>>
+    UI_Builder ..> UI_Client : <<use>>
+    UI_Diary ..> UI_Client : <<use>>
+}
+
+() "IRestRecipesApi\n(HTTPS / JSON :443)" as I_RestApi
+UI_Client ..> I_RestApi : consumes
+
+component "<<subsystem>>\nNutriTrack Backend (.NET 9 Web API)" as SYS_Backend #F8FAFC {
+
+    package "Presentation Layer" #FEF2F2 {
+        portin "HTTPS :443" as P_Http
+        component "AuthMiddleware" <<component>> as BE_Auth
+        component "RecipesController" <<component>> as BE_Ctrl
+        P_Http --> BE_Auth
+        BE_Auth --> BE_Ctrl
+    }
+
+    package "Application Core" #EFF6FF {
+        interface "IRecipeService" as I_AppSvc
+        component "RecipeCommandHandlers" <<component>> as BE_Handlers
+        component "FluentValidationPipeline" <<component>> as BE_Val
+        I_AppSvc -down- BE_Handlers
+        BE_Handlers ..> BE_Val : <<use>>
+    }
+
+    package "Domain Core" #F1F5F9 {
+        interface "IThermalCalc" as I_Calc
+        component "RecipeAggregate" <<component>> as BE_Agg
+        component "ThermalLossCalculator" <<component>> as BE_Calc
+        I_Calc -down- BE_Calc
+        BE_Agg ..> I_Calc : <<use>>
+        BE_Handlers ..> BE_Agg : <<use>>
+    }
+
+    package "Infrastructure Layer" #FFFFFF {
+        interface "IRecipeRepo" as I_Repo
+        interface "IOffClient" as I_Off
+        interface "IPdfExport" as I_Pdf
+        component "PostgreSqlAdapter" <<component>> as BE_Pg
+        component "OpenFoodFactsAdapter" <<component>> as BE_Off
+        component "QuestPdfGenerator" <<component>> as BE_Pdf
+
+        I_Repo -down- BE_Pg
+        I_Off -down- BE_Off
+        I_Pdf -down- BE_Pdf
+    }
+
+    BE_Ctrl ..> I_AppSvc : calls
+    BE_Ctrl ..> I_Pdf : exports
+    BE_Handlers ..> I_Repo : persists
+    BE_Handlers ..> I_Off : searches
+}
+
+I_RestApi -down- P_Http
+
+package "Внешние системы и хранилища" #FFFBEB {
+    () "Npgsql TCP :5432" as I_PgTcp
+    database "PostgreSQL 16\n(nutritrack_db)" as EXT_DB
+
+    () "OFF REST v2 :443" as I_OffHttp
+    cloud "OpenFoodFacts API\n(Внешний каталог)" as EXT_OFF
+
+    I_PgTcp -down- EXT_DB
+    I_OffHttp -down- EXT_OFF
+}
+
+BE_Pg ..> I_PgTcp : SQL Queries
+BE_Off ..> I_OffHttp : HTTP GET
+
+@enduml
